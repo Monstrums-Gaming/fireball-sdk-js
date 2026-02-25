@@ -1,16 +1,16 @@
 /**
- * Fireball Client — Usage Example
+ * Slots Sample — Usage Example
  *
- * Demonstrates the full game flow using FireballClient + ChickenGame:
- *   connect → authorize → start round → make moves → cash out / handle pop
+ * Demonstrates the full game flow using FireballClient + SlotsGame:
+ *   connect → authorize → spin × N
  *
  * Copy .env.example to .env, fill in your credentials, then run:
  *   npm run example
  */
 
 import "dotenv/config";
-import { FireballClient, ChickenGame } from "./index";
-import type { FireballError, ChickenMode, Environment, GameMode } from "./index";
+import { FireballClient, SlotsGame } from "../../index";
+import type { FireballError, Environment, GameMode } from "../../index";
 
 // ─── Config from .env ─────────────────────────────────────────────────────────
 
@@ -31,7 +31,7 @@ const client = new FireballClient({
   debug:            process.env.FIREBALL_DEBUG === "true",
 });
 
-const game = new ChickenGame(client);
+const game = new SlotsGame(client);
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -39,7 +39,7 @@ function formatMoney(cents: number, currency: string): string {
   return (cents / 100).toLocaleString("en-US", { style: "currency", currency });
 }
 
-// ─── Game Loop ────────────────────────────────────────────────────────────────
+// ─── Main ─────────────────────────────────────────────────────────────────────
 
 async function main(): Promise<void> {
   // ── 1. Connect ─────────────────────────────────────────────────────────────
@@ -60,53 +60,35 @@ async function main(): Promise<void> {
   const { balance, currency } = await client.getBalance();
   console.log(`Balance: ${formatMoney(balance, currency)}`);
 
-  // ── 4. Start a round ───────────────────────────────────────────────────────
-  const BET_AMOUNT = 5;
-  const MODE: ChickenMode = "easy";
+  // ── 4. Spin a few times ────────────────────────────────────────────────────
+  const BET_AMOUNT = 1;
+  const SPINS = 3;
 
-  console.log(`\nStarting round — bet: $${BET_AMOUNT}, mode: ${MODE}`);
-  const start = await game.startRound(BET_AMOUNT, MODE);
-  console.log(`Round started. Initial step: ${start.state.step}`);
+  for (let i = 1; i <= SPINS; i++) {
+    console.log(`\nSpin ${i} — bet: ${formatMoney(BET_AMOUNT * 100, currency)}...`);
+    const result = await game.spin(BET_AMOUNT);
 
-  // ── 5. Make moves until popped or max moves reached ────────────────────────
-  const MAX_MOVES = 5;
+    const symbolList = Object.entries(result.symbols)
+      .sort(([a], [b]) => Number(a) - Number(b))
+      .map(([, sym]) => sym)
+      .join(" | ");
 
-  for (let i = 0; i < MAX_MOVES; i++) {
-    console.log(`\nMove ${i + 1} (step ${game.currentStep})...`);
-    const move = await game.move();
-
-    if (move.popped) {
+    if (result.isWon) {
       console.log(
-        `Popped! Lost at step ${move.stepCompleted}. ` +
-        `Final multiplier: ${move.currentMultiplier.toFixed(2)}x`
+        `WIN! Symbols: [ ${symbolList} ] | ` +
+        `Won: ${formatMoney(result.winAmount, result.currency)} | ` +
+        `Balance: ${formatMoney(result.balance, result.currency)}`
       );
-      break;
-    }
-
-    const popPct = (move.popChance * 100).toFixed(1);
-    console.log(
-      `Safe! Step ${move.stepCompleted} | ` +
-      `Multiplier: ${move.currentMultiplier.toFixed(2)}x | ` +
-      `Pop chance: ${popPct}%`
-    );
-
-    // Cash out on the last allowed move rather than risk another
-    if (i === MAX_MOVES - 1 && game.inRound) {
-      console.log("\nReached move limit — cashing out...");
-      const cashout = await game.cashOut();
+    } else {
       console.log(
-        `Cashed out! Won: ${formatMoney(cashout.winAmount, currency)} | ` +
-        `Multiplier: ${cashout.cashoutMultiplier.toFixed(2)}x`
+        `No win. Symbols: [ ${symbolList} ] | ` +
+        `Balance: ${formatMoney(result.balance, result.currency)}`
       );
     }
   }
 
-  // ── 6. Final balance ───────────────────────────────────────────────────────
-  const final = await client.getBalance();
-  console.log(`\nFinal balance: ${formatMoney(final.balance, final.currency)}`);
-
   await client.disconnect();
-  console.log("Disconnected.");
+  console.log("\nDisconnected.");
 }
 
 // ─── Error handling ───────────────────────────────────────────────────────────
